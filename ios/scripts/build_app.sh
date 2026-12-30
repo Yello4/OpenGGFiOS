@@ -66,7 +66,7 @@ if want image; then
   # serial collector, heap larger than the machine, quiet code cache, -Os.
   native_image_ios "$IOS_WORK/ni" openggf \
     -Os \
-    -J-Xmx14g -J-XX:+UseSerialGC -J-Xmn1200m -J-XX:+UseCompactObjectHeaders -J-XX:SweeperThreshold=100 \
+    -J-Xmx14g -J-XX:-UseParallelGC -J-XX:+UseSerialGC -J-Xmn1200m -J-XX:+UseCompactObjectHeaders -J-XX:SweeperThreshold=100 \
     -J-XX:MetaspaceSize=1g -J-XX:ActiveProcessorCount=3 --parallelism=2 \
     -R:MaxHeapSize=1073741824 \
     --add-exports=java.base/sun.nio.ch=ALL-UNNAMED \
