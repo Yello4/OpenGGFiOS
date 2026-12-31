@@ -1921,6 +1921,12 @@ public abstract class AbstractPlayableSprite extends AbstractSprite implements c
         }
         @EngineOnly
         public final WaterSystem currentWaterSystem() { return PlayableSpriteRuntimeServices.water(this); }
+        /** Whether the engine's Drop Dash option (gameplay.dropDash) is on. */
+        @EngineOnly
+        public final boolean isDropDashOptionEnabled() {
+            return configService != null
+                    && configService.getBoolean(com.openggf.configuration.SonicConfiguration.GAMEPLAY_DROP_DASH);
+        }
         @EngineOnly
         public final com.openggf.sprites.managers.SpriteManager currentSpriteManagerOrNull() {
                 return PlayableSpriteRuntimeServices.spritesOrNull(this);

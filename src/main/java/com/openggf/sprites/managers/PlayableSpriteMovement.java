@@ -1910,13 +1910,6 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
 	// DROP DASH (engine option, Sonic Mania style)
 	// ========================================
 
-	/** Whether the gameplay.dropDash option is on; a playable only exists with engine services. */
-	private static boolean dropDashOptionEnabled() {
-		var config = com.openggf.game.GameServices.configuration();
-		return config != null
-				&& config.getBoolean(com.openggf.configuration.SonicConfiguration.GAMEPLAY_DROP_DASH);
-	}
-
 	/**
 	 * Drop Dash is for a player-controlled Sonic in free flight. CPU sidekicks, demo and
 	 * scripted input, debug mode and every native owner that holds the player cancel it.
@@ -1928,7 +1921,7 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
 		if (sprites != null && sprites.nativeInputOverrideActive()) return false;
 		if (sprite.getDead() || sprite.isHurt() || sprite.isDebugMode() || sprite.isObjectControlled()
 				|| sprite.isControlLocked() || sprite.getPinballMode() || sprite.getSpringing()) return false;
-		return dropDashOptionEnabled();
+		return sprite.isDropDashOptionEnabled();
 	}
 
 	/**
