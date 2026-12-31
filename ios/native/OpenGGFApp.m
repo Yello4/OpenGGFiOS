@@ -273,7 +273,12 @@ int ogf_clipboard_write(int64_t text) {
 // ---------------------------------------------------------------------------------------------
 // Audio: RemoteIO unit pulling 48 kHz stereo int16 from a ring buffer.
 #define RING_FRAMES 16384u
-#define PRIME_FRAMES 2880u
+// Frames the ring must hold before the unit starts (or restarts after an underrun) pulling them.
+// It MUST stay below IosPcmDevice's StreamBuffering target (1920 frames): Java never queues more
+// than that here, so a higher threshold (it was 2880, Java's own FIFO prime) never started playback
+// and the game was silent. Java keeps its 2880-frame startup reserve in its own FIFO, so this
+// mirrors Android's AudioTrack start threshold of target - minimum write (1920 - 240).
+#define PRIME_FRAMES 1680u
 static uint32_t gRing[RING_FRAMES];
 static uint64_t gRingWrite, gRingRead;          // total frames written / consumed (guarded by gAudioLock)
 static uint64_t gUnderruns;
@@ -299,15 +304,51 @@ static OSStatus ogf_render(void *ref, AudioUnitRenderActionFlags *flags, const A
     return noErr;
 }
 
+// A phone call, Siri or an alarm deactivates the session and stops RemoteIO; iOS does not restart
+// it. Restart the unit when the interruption ends, and after a media-services reset.
+static void ogf_audio_restart(const char *why) {
+    if (!gAudioOpen) return;
+    NSError *error = nil;
+    if (![AVAudioSession.sharedInstance setActive:YES error:&error])
+        ogf_logf("Audio session reactivate (%s): %s", why, error.localizedDescription.UTF8String);
+    os_unfair_lock_lock(&gAudioLock); gAudioPlaying = false; os_unfair_lock_unlock(&gAudioLock);
+    OSStatus status = AudioOutputUnitStart(gAudioUnit);
+    ogf_logf("Audio restarted after %s (%d)", why, (int) status);
+}
+
+static void ogf_audio_observe_session(void) {
+    static bool observing;
+    if (observing) return;
+    observing = true;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification *note) {
+        NSUInteger type = [note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
+        if (type == AVAudioSessionInterruptionTypeBegan) { ogf_logf("Audio interrupted"); return; }
+        bool paused;
+        os_unfair_lock_lock(&gAudioLock); paused = gAudioPaused; os_unfair_lock_unlock(&gAudioLock);
+        if (!paused) ogf_audio_restart("interruption");
+    }];
+    [center addObserverForName:AVAudioSessionMediaServicesWereResetNotification object:nil
+                         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        [AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback error:nil];
+        ogf_audio_restart("media services reset");
+    }];
+}
+
 int ogf_audio_open(void) {
     if (gAudioOpen) return 48000;
     AVAudioSession *session = AVAudioSession.sharedInstance;
     NSError *error = nil;
-    [session setCategory:AVAudioSessionCategoryPlayback error:&error];
+    // Playback (not Ambient/SoloAmbient): the game is heard even with the ring/silent switch on.
+    if (![session setCategory:AVAudioSessionCategoryPlayback error:&error])
+        ogf_logf("Audio session category: %s", error.localizedDescription.UTF8String);
     [session setPreferredSampleRate:48000 error:nil];
     [session setPreferredIOBufferDuration:0.005 error:nil];
-    [session setActive:YES error:&error];
-    if (error) ogf_logf("Audio session: %s", error.localizedDescription.UTF8String);
+    error = nil;
+    if (![session setActive:YES error:&error])
+        ogf_logf("Audio session activate: %s", error.localizedDescription.UTF8String);
+    ogf_audio_observe_session();
     AudioComponentDescription description = { kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0 };
     AudioComponent component = AudioComponentFindNext(NULL, &description);
     if (component == NULL || AudioComponentInstanceNew(component, &gAudioUnit) != noErr) { ogf_logf("No RemoteIO unit"); return -1; }
