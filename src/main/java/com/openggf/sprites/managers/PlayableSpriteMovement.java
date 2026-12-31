@@ -189,6 +189,17 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
 	private boolean facingFlipForcesPushClearAfterGroundWall;
 	private boolean deferredSpindashAnimationPushClear;
 	private boolean wasCrouching;
+	// Drop Dash: an engine option (gameplay.dropDash) borrowed from Sonic Mania, not ROM
+	// behaviour. A fresh jump press while airborne after a jump arms it; holding the button
+	// charges it; landing while still holding a full charge launches a roll. Sonic only.
+	private boolean dropDashArmed;
+	private int dropDashCharge;
+	private boolean dropDashSuperAtArm;
+	static final int DROP_DASH_CHARGE_FRAMES = 20;
+	static final int DROP_DASH_SPEED = 0x800;
+	static final int DROP_DASH_MAX_SPEED = 0xC00;
+	static final int DROP_DASH_SUPER_SPEED = 0xC00;
+	static final int DROP_DASH_SUPER_MAX_SPEED = 0xD00;
 	// ROM Sonic_Move/Tails_Move decide the standing-still duck/look-up/balance
 	// animation from inertia BEFORE ground friction runs: the `tst.w inertia`
 	// gate (S1 _incObj/01 Sonic.asm:373, S2 s2.asm:36568 Sonic / 39689 Tails,
@@ -289,6 +300,7 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
 	@EngineOnly
 	@Override
 	public void resetTransientState() {
+		cancelDropDash();
 		jumpPressed = false;
 		jumpPrevious = false;
 		jumpReleasedSinceJump = false;
@@ -1752,6 +1764,8 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
 		sprite.setJumping(true);
 		jumpPressed = true;
 		jumpReleasedSinceJump = false;
+		// A new jump never inherits an earlier Drop Dash charge.
+		cancelDropDash();
 		sprite.setStickToConvex(false);
 		// Sonic CD ObjSonic_CheckJump resets the look double-tap timer and flags on every
 		// jump (clr.b lookMode.w, scddisasm src/Level/_Objects/Sonic/Main.asm:1833); a timer
@@ -1819,6 +1833,8 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
 			if (!inputJump) {
 				jumpReleasedSinceJump = true;
 			}
+			// Drop Dash reads the fresh press before a native air ability consumes it.
+			updateDropDashCharge(jumpReleasedSinceJump && inputJumpPress);
 			// Shield ability: re-press jump after release while airborne (docs/skdisasm/sonic3k.asm:23432).
 			PlayerMovementRules movementRules = playerMovementRulesOrNull();
 			PlayerCapabilityRules capabilityRules = playerCapabilityRulesOrNull();
@@ -1885,8 +1901,129 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
 				jumpReleasedSinceJump = false;
 			}
 		} else {
+			cancelDropDash();
 			applyUpwardVelocityCap();
 		}
+	}
+
+	// ========================================
+	// DROP DASH (engine option, Sonic Mania style)
+	// ========================================
+
+	/** Whether the gameplay.dropDash option is on; a playable only exists with engine services. */
+	private static boolean dropDashOptionEnabled() {
+		var config = com.openggf.game.GameServices.configuration();
+		return config != null
+				&& config.getBoolean(com.openggf.configuration.SonicConfiguration.GAMEPLAY_DROP_DASH);
+	}
+
+	/**
+	 * Drop Dash is for a player-controlled Sonic in free flight. CPU sidekicks, demo and
+	 * scripted input, debug mode and every native owner that holds the player cancel it.
+	 */
+	private boolean dropDashAllowed() {
+		if (sprite.characterKey() == null || !"sonic".equals(sprite.characterKey().persisted())) return false;
+		if (sprite.isCpuControlled() || sprite.getForcedInputMask() != 0 || hasScriptedNativeInput()) return false;
+		var sprites = sprite.currentSpriteManagerOrNull();
+		if (sprites != null && sprites.nativeInputOverrideActive()) return false;
+		if (sprite.getDead() || sprite.isHurt() || sprite.isDebugMode() || sprite.isObjectControlled()
+				|| sprite.isControlLocked() || sprite.getPinballMode() || sprite.getSpringing()) return false;
+		return dropDashOptionEnabled();
+	}
+
+	/**
+	 * Elemental shield moves and an air transformation take the press instead (Mania order:
+	 * shield ability first; with no elemental ability, insta-shield and Drop Dash share the press).
+	 */
+	private boolean dropDashTakenByAbility() {
+		if (!dropDashSuperAtArm && sprite.isSuperSonic()) return true;
+		PlayerCapabilityRules capabilityRules = playerCapabilityRulesOrNull();
+		if (capabilityRules == null || !capabilityRules.elementalShieldsEnabled()
+				|| sprite.getDoubleJumpFlag() == 0 || !sprite.hasShield()) return false;
+		ShieldType shield = sprite.getShieldType();
+		return shield == ShieldType.FIRE || shield == ShieldType.LIGHTNING || shield == ShieldType.BUBBLE;
+	}
+
+	private void updateDropDashCharge(boolean freshAirPress) {
+		if (!sprite.getAir()) {
+			cancelDropDash();
+			return;
+		}
+		if (dropDashArmed) {
+			if (!inputJump || !dropDashAllowed() || dropDashTakenByAbility()) {
+				// Releasing before landing cancels; a new press can arm it again.
+				cancelDropDash();
+			} else if (dropDashCharge < DROP_DASH_CHARGE_FRAMES) {
+				dropDashCharge++;
+				if (dropDashCharge == DROP_DASH_CHARGE_FRAMES) {
+					com.openggf.sprites.playable.PlayerAbilityAudio.play(sprite, GameSound.SPINDASH_CHARGE, audioManager);
+				}
+			}
+		}
+		if (freshAirPress && !dropDashArmed && dropDashAllowed()) {
+			dropDashArmed = true;
+			dropDashCharge = 0;
+			dropDashSuperAtArm = sprite.isSuperSonic();
+		}
+	}
+
+	private void cancelDropDash() {
+		dropDashArmed = false;
+		dropDashCharge = 0;
+		dropDashSuperAtArm = false;
+	}
+
+	/** True once the held press has charged fully. */
+	@EngineOnly
+	public boolean isDropDashCharged() {
+		return dropDashArmed && dropDashCharge >= DROP_DASH_CHARGE_FRAMES;
+	}
+
+	/**
+	 * Runs after a floor landing has set ground speed. A full charge still held launches a
+	 * roll: forward speed 8 (12 when Super), capped at 12 (13 when Super), keeping a quarter
+	 * of forward momentum; landing against the motion on a slope keeps half of it, and on flat
+	 * ground starts fresh from the dash speed. Direction follows held left/right, else facing.
+	 */
+	private void applyDropDashLanding(boolean objectLanding) {
+		boolean charged = isDropDashCharged() && inputJump;
+		cancelDropDash();
+		if (!charged || sprite.getAir() || !dropDashAllowed()) return;
+		boolean superForm = sprite.isSuperSonic();
+		int speed = superForm ? DROP_DASH_SUPER_SPEED : DROP_DASH_SPEED;
+		int max = superForm ? DROP_DASH_SUPER_MAX_SPEED : DROP_DASH_MAX_SPEED;
+		Direction direction = inputLeft ? Direction.LEFT : inputRight ? Direction.RIGHT : sprite.getDirection();
+		if (direction != null && direction != sprite.getDirection()) sprite.setDirection(direction);
+		// Object landings keep the airborne inertia word; their flat top takes x speed.
+		int landingSpeed = objectLanding ? sprite.getXSpeed() : sprite.getGSpeed();
+		sprite.setGSpeed((short) dropDashGroundSpeed(landingSpeed, sprite.getXSpeed(),
+				sprite.getAngle() & 0xFF, Direction.LEFT.equals(direction), speed, max));
+
+		short preRollCentreX = sprite.getCentreX();
+		short preRollCentreY = sprite.getCentreY();
+		if (!sprite.getRolling()) {
+			sprite.setRolling(true);
+			sprite.setCentreXPreserveSubpixel(preRollCentreX);
+			applyRollRadiusShift(preRollCentreY, true);
+		}
+		sprite.setPushing(false);
+		setRollAnimation();
+		Camera camera = camera();
+		if (camera != null && camera.getFocusedSprite() == sprite) {
+			int launch = Math.abs(sprite.getGSpeed());
+			camera.setHorizScrollDelay(Math.max(0, Math.min(32, 32 - ((launch - 0x800) >> 7))));
+		}
+		com.openggf.sprites.playable.PlayerAbilityAudio.play(sprite, GameSound.SPINDASH_RELEASE, audioManager);
+	}
+
+	/** Mania-style Drop Dash launch speed from the landing inertia, in 8.8 units. */
+	static int dropDashGroundSpeed(int groundSpeed, int xSpeed, int angle, boolean left, int speed, int max) {
+		if (left) {
+			if (xSpeed <= 0) return Math.max(-max, (groundSpeed >> 2) - speed);
+			return angle != 0 ? (groundSpeed >> 1) - speed : -speed;
+		}
+		if (xSpeed >= 0) return Math.min(max, (groundSpeed >> 2) + speed);
+		return angle != 0 ? (groundSpeed >> 1) + speed : speed;
 	}
 
 	// Internal read-only seam for native input planners; the gameplay gate remains the owner.
@@ -5355,6 +5492,7 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
 		if (isFlatAngle(angle)) {
 			applyPostLandingAbilities(sprite, savedDoubleJumpFlag);
 		}
+		applyDropDashLanding(false);
 	}
 
 	/**
@@ -5383,6 +5521,7 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
         sprite.setYSpeed((short) 0);
         sprite.setGSpeed(sprite.getXSpeed());
         applyPostLandingAbilities(sprite, savedDoubleJumpFlag);
+        applyDropDashLanding(false);
     }
 
 	private void applyPostLandingAbilities(AbstractPlayableSprite sprite, int savedDoubleJumpFlag) {
@@ -5402,6 +5541,7 @@ public class PlayableSpriteMovement extends AbstractSpriteMovementManager<Abstra
 	@EngineOnly
 	public void applyPostObjectLandingAbilities(AbstractPlayableSprite sprite, int savedDoubleJumpFlag) {
 		applyPostLandingAbilities(sprite, savedDoubleJumpFlag);
+		if (sprite == this.sprite) applyDropDashLanding(true);
 	}
 
 	/**

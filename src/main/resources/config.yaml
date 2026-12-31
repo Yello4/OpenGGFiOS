@@ -37,6 +37,7 @@ ui:
 # ── Gameplay ──
 gameplay:
   loadTimeSimulation: "FAST"   # FAST (hand-tuned copy of the measured profile), PROFILED, NONE, or REALISTIC (warns; uses PROFILED)
+  dropDash: true   # Sonic's Drop Dash (from Sonic Mania) in every game: hold jump again in the air, land to roll; trace replay turns it off
 
 # ── Objects ──
 objects:

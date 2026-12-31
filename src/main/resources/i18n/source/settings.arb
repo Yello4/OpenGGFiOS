@@ -216,6 +216,14 @@
   "@settings.key.load_time_simulation.help": {
     "description": "Settings help for stable configuration key LOAD_TIME_SIMULATION. Technical YAML documentation remains separate."
   },
+  "settings.key.gameplay_drop_dash.label": "Drop Dash",
+  "@settings.key.gameplay_drop_dash.label": {
+    "description": "Settings label for stable configuration key GAMEPLAY_DROP_DASH (gameplay.dropDash). Drop Dash is the name of a Sonic move."
+  },
+  "settings.key.gameplay_drop_dash.help": "Sonic can hold jump again in the air, then land to launch into a fast roll.",
+  "@settings.key.gameplay_drop_dash.help": {
+    "description": "Settings help for stable configuration key GAMEPLAY_DROP_DASH. Technical YAML documentation remains separate."
+  },
   "settings.key.config_preserve_explicit_defaults.label": "Keep explicit default settings",
   "@settings.key.config_preserve_explicit_defaults.label": {
     "description": "Settings label for stable configuration key CONFIG_PRESERVE_EXPLICIT_DEFAULTS (config.preserveExplicitDefaults)."

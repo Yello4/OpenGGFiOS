@@ -770,6 +770,12 @@ public class InputHandler {
 		return logicalOverride != null;
 	}
 
+	/** True inside a native-input row (attract demos, hosted courses), not for live pads or rewind. */
+	@com.openggf.game.EngineOnly
+	public boolean isNativeInputPublished() {
+		return nativeInputPublished;
+	}
+
 	public void refreshLogicalSnapshot() {
 		if (exclusiveHeldInput != null) return;
         // Native gameplay rereads the already-admitted row. Only replay takeover

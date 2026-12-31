@@ -138,6 +138,9 @@ public final class ConfigCatalog {
         put(LOAD_TIME_SIMULATION, ofEnum("gameplay", "loadTimeSimulation",
                 "Normal-play simulation policy for ROM-backed load queues",
                 Set.of("NONE", "PROFILED", "FAST", "REALISTIC")));
+        put(GAMEPLAY_DROP_DASH, of("gameplay", "dropDash", BOOL,
+                "Drop Dash for Sonic in every game: hold jump again in the air, land to launch a roll "
+                + "(engine option from Sonic Mania, not original behaviour)"));
 
         // config
         put(CONFIG_PRESERVE_EXPLICIT_DEFAULTS, of("config", "preserveExplicitDefaults", BOOL,
