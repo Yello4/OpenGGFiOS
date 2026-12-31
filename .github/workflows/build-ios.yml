@@ -19,7 +19,7 @@ concurrency:
 jobs:
   probe:
     # Fast toolchain check: GraalVM 25.0.2 + the JDK 25 iOS runtime can build and link a tiny Java object.
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -61,7 +61,7 @@ jobs:
           ls -la "$IOS_WORK/probe-exe"
 
   ipa:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 240
     env:
       IOS_WORK: ${{ github.workspace }}/ios-build
