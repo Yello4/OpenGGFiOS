@@ -992,6 +992,7 @@ public class SonicConfigurationService {
 		putDefault(SonicConfiguration.DISPLAY_PACING, "AUTO");
 		putDefault(SonicConfiguration.DISPLAY_INTERPOLATION, false);
 		putDefault(SonicConfiguration.LOAD_TIME_SIMULATION, "FAST");
+		putDefault(SonicConfiguration.GAMEPLAY_DROP_DASH, true);
 		putDefault(SonicConfiguration.CONFIG_PRESERVE_EXPLICIT_DEFAULTS, false);
 		putDefaultKey(SonicConfiguration.SPECIAL_STAGE_KEY, GLFW_KEY_TAB);
 		putDefaultKey(SonicConfiguration.SPECIAL_STAGE_COMPLETE_KEY, GLFW_KEY_END);

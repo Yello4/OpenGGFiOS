@@ -678,6 +678,16 @@ public class SpriteManager implements PlayableSstDispatcher {
         return publishedInputHandler == null ? com.openggf.control.LogicalInputSnapshot.neutral() : publishedInputHandler.logical();
     }
 
+	/**
+	 * True while an attract demo or hosted course publishes native controllers for this frame
+	 * instead of the live pad. Rewind re-simulation is not included, so it stays deterministic.
+	 * Engine-only options that are not ROM behaviour stay off then.
+	 */
+	@com.openggf.game.EngineOnly
+	public boolean nativeInputOverrideActive() {
+		return publishedInputHandler != null && publishedInputHandler.isNativeInputPublished();
+	}
+
 	public void publishHeldInputForLevelEvents(InputHandler handler) {
 		if (handler == null) {
 			return;

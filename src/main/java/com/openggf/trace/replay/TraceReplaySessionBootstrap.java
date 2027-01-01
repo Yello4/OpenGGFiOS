@@ -172,6 +172,8 @@ public final class TraceReplaySessionBootstrap {
         // Cross-game donation wasn't recorded; always force it off so
         // trace physics/visuals match the base ROM.
         config.setConfigValue(SonicConfiguration.CROSS_GAME_FEATURES_ENABLED, false);
+        // Drop Dash is an engine option, not ROM behaviour: recorded traces never used it.
+        config.setSessionOverride(SonicConfiguration.GAMEPLAY_DROP_DASH, false);
 
         config.setConfigValue(SonicConfiguration.DISPLAY_ASPECT, "NATIVE_4_3");
         config.setSessionOverride(SonicConfiguration.OBJECT_SLOT_CAPACITY, "ROM");
@@ -222,6 +224,7 @@ public final class TraceReplaySessionBootstrap {
         restore(config, SonicConfiguration.CROSS_GAME_FEATURES_ENABLED, callerConfig.crossGameFeaturesEnabled());
         restore(config, SonicConfiguration.S3K_SKIP_INTROS, callerConfig.s3kSkipIntros());
         restore(config, SonicConfiguration.DISPLAY_ASPECT, callerConfig.displayAspect());
+        config.clearSessionOverride(SonicConfiguration.GAMEPLAY_DROP_DASH);
         if (callerConfig.objectSlotCapacityOverride() == null) {
             config.clearSessionOverride(SonicConfiguration.OBJECT_SLOT_CAPACITY);
         } else {

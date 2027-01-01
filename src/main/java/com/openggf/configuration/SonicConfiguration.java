@@ -798,6 +798,12 @@ public enum SonicConfiguration {
 	@EngineOnly LAUNCH_S3K_DONATIONS,
 
 	/** Let the games shelf show the OpenGGF screensaver after a minute without input. */
-	@EngineOnly DISPLAY_HUB_SCREENSAVER;
+	@EngineOnly DISPLAY_HUB_SCREENSAVER,
+
+	/**
+	 * Drop Dash for Sonic (YAML {@code gameplay.dropDash}): an engine option borrowed from
+	 * Sonic Mania, on by default. Trace replay forces it off. Appended to preserve ordinals.
+	 */
+	@EngineOnly GAMEPLAY_DROP_DASH;
 
 }
