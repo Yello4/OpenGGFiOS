@@ -1,0 +1,129 @@
+name: Build iOS IPA (unsigned)
+
+# Builds an UNSIGNED OpenGGF.ipa for sideloading (SideStore / AltStore / Sideloadly re-sign it).
+# No ROMs or game data are ever part of the app. See docs/iOS-GUIDE.md and ios/README.md.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios-port]
+    tags: ['ios-v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    # Fast toolchain check: GraalVM 25.0.2 + the JDK 25 iOS runtime can build and link a tiny Java object.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ios
+            .github
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25.0.2'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          java -version
+          native-image --version
+      - name: Build probe object
+        run: |
+          source ios/scripts/env.sh
+          curl -fsSL -o "$IOS_WORK/nativeimage.jar" https://repo1.maven.org/maven2/org/graalvm/sdk/nativeimage/25.0.2/nativeimage-25.0.2.jar
+          curl -fsSL -o "$IOS_WORK/word.jar" https://repo1.maven.org/maven2/org/graalvm/sdk/word/25.0.2/word-25.0.2.jar
+          curl -fsSL -o "$IOS_WORK/collections.jar" https://repo1.maven.org/maven2/org/graalvm/sdk/collections/25.0.2/collections-25.0.2.jar
+          mkdir -p "$IOS_WORK/probe-classes"
+          javac --release 25 -cp "$IOS_WORK/nativeimage.jar:$IOS_WORK/word.jar:$IOS_WORK/collections.jar" -d "$IOS_WORK/probe-classes" ios/probe/probe/Hello.java
+          native_image_ios "$IOS_WORK/probe-ni" probe -cp "$IOS_WORK/probe-classes"
+      - name: Link probe app binary
+        run: |
+          source ios/scripts/env.sh
+          weak_jni_stubs "$IOS_WORK/probe-ni/probe.a" "$IOS_WORK/probe-stubs.c"
+          "$IOS_CLANG" -target "$IOS_TARGET" -isysroot "$IOS_SDK" -fobjc-arc \
+            ios/probe/probe_main.m "$IOS_WORK/probe-stubs.c" \
+            -Wl,-force_load,"$IOS_WORK/probe-ni/probe.a" \
+            "$IOS_GRAAL_DIR/libjava-release.a" "$IOS_GRAAL_DIR/libjvm-release.a" \
+            -framework Foundation -framework UIKit -framework CoreFoundation -framework Security \
+            -lz -lc++ -liconv -o "$IOS_WORK/probe-exe"
+          file "$IOS_WORK/probe-exe"
+          ls -la "$IOS_WORK/probe-exe"
+
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 240
+    env:
+      IOS_WORK: ${{ github.workspace }}/ios-build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25.0.2'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: m2-ios-${{ hashFiles('pom.xml') }}
+          restore-keys: m2-ios-
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/ios-v* ]]; then v="${GITHUB_REF#refs/tags/ios-v}"; else v="0.1.0"; fi
+          echo "OPENGGF_IOS_VERSION=$v" >> "$GITHUB_ENV"
+          echo "OPENGGF_IOS_BUILD=${{ github.run_number }}" >> "$GITHUB_ENV"
+          xcodebuild -version; native-image --version; mvn -v
+      - name: Compile engine
+        run: ios/scripts/build_app.sh engine
+      - name: iOS host classes and metadata
+        run: ios/scripts/build_app.sh metadata
+      - name: AOT-compile for iOS (native-image)
+        timeout-minutes: 180
+        run: ios/scripts/build_app.sh image
+      - name: Link app
+        run: ios/scripts/build_app.sh link
+      - name: Package unsigned IPA
+        run: ios/scripts/build_app.sh package
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenGGF-iOS-unsigned-ipa
+          path: ios-build/OpenGGF.ipa
+          if-no-files-found: error
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-logs
+          path: |
+            ios-build/link.log
+            ios-build/missing-jni.txt
+            ios-build/metadata/reflect-config.json
+          if-no-files-found: ignore
+      - name: Publish GitHub pre-release
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ios-build/OpenGGF.ipa
+          name: OpenGGF iOS ${{ github.ref_name }}
+          prerelease: true
+          body: |
+            Unsigned iOS build of OpenGGF (the open Sonic 1 / 2 / 3&K engine) for sideloading. iPhone and iPad, arm64, iOS 14 or newer.
+
+            **Guide (no Mac needed):** https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/iOS-GUIDE.md
+
+            1. Download `OpenGGF.ipa` and install it with SideStore, AltStore or Sideloadly.
+            2. Open it, choose **Locate a game** and pick your own ROM from the Files app (or copy ROMs into Files > On My iPhone > OpenGGF). No ROMs are included.
+            3. Play with the on-screen touch controls.
+            4. If something goes wrong, send `log.txt` from Files > On My iPhone > OpenGGF.
