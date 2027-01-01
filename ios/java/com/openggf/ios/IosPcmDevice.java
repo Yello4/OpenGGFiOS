@@ -12,7 +12,9 @@ import java.nio.ShortBuffer;
  */
 class IosPcmDevice implements PcmDevice {
     private static final int SAMPLE_RATE = 48_000;
-    // About 40 ms target, 60 ms before playback starts, 5 ms minimum write.
+    // About 40 ms target, 60 ms before playback starts, 5 ms minimum write. The sink never queues more
+    // than the target in the native ring, so the ring's start threshold (PRIME_FRAMES in OpenGGFApp.m,
+    // 1680) must stay below 1920 or RemoteIO never starts and there is no sound at all.
     private static final StreamBuffering BUFFERING = new StreamBuffering(1920, 2880, 240);
     private ShortBuffer staging = ByteBuffer.allocateDirect(4096 * 4).order(ByteOrder.nativeOrder()).asShortBuffer();
     private long written;
